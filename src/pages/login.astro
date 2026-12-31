@@ -1,0 +1,142 @@
+---
+import { isAuthed, safeNext } from "../lib/auth";
+
+const next = safeNext(Astro.url.searchParams.get("next"));
+if (await isAuthed(Astro.cookies)) return Astro.redirect(next);
+
+const errorText: Record<string, string> = {
+  bad: "口令不对，再试一次。",
+  empty: "请输入口令。",
+  config: "服务端还没配置管理口令（ADMIN_PASSWORD）。",
+};
+const error = Astro.url.searchParams.get("error");
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>输入口令 · pages.dric.fun</title>
+    <meta name="robots" content="noindex" />
+  </head>
+  <body>
+    <main class="card">
+      <p class="eyebrow">受限区域</p>
+      <h1>文件柜</h1>
+      <p class="lede">首页和留言是公开的，文件柜与上传需要管理口令。</p>
+
+      {error && <p class="warn">{errorText[error] ?? "登录失败。"}</p>}
+
+      <form method="post" action="/api/login">
+        <input type="hidden" name="next" value={next} />
+        <input
+          type="password"
+          name="password"
+          placeholder="管理口令"
+          autocomplete="current-password"
+          required
+          autofocus
+        />
+        <button type="submit">解锁</button>
+      </form>
+
+      <a class="back" href="/">返回首页</a>
+    </main>
+
+    <style>
+      :root {
+        --bg: #0b0d10;
+        --panel: #14171c;
+        --line: #262b33;
+        --text: #e7ebf0;
+        --muted: #8b95a5;
+        --accent: #f6821f;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: var(--bg);
+        color: var(--text);
+        padding: 24px;
+        font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "PingFang SC",
+          "Microsoft YaHei", sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 380px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--panel);
+        padding: 26px;
+      }
+      .eyebrow {
+        margin: 0 0 10px;
+        font-size: 12px;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+      h1 {
+        margin: 0;
+        font-size: 24px;
+      }
+      .lede {
+        margin: 8px 0 20px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      form {
+        display: grid;
+        gap: 10px;
+      }
+      input,
+      button {
+        width: 100%;
+        font: inherit;
+        border-radius: 8px;
+        padding: 10px 12px;
+      }
+      input {
+        background: #0e1116;
+        border: 1px solid var(--line);
+        color: var(--text);
+      }
+      input:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+      button {
+        background: var(--accent);
+        color: #100b02;
+        border: 0;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .warn {
+        margin: 0 0 14px;
+        padding: 9px 12px;
+        border: 1px solid #5a3a12;
+        border-radius: 8px;
+        background: #1e1508;
+        color: #f0b46a;
+        font-size: 13px;
+      }
+      .back {
+        display: inline-block;
+        margin-top: 18px;
+        font-size: 13px;
+        color: var(--muted);
+        text-decoration: none;
+      }
+      .back:hover {
+        color: var(--accent);
+      }
+    </style>
+  </body>
+</html>

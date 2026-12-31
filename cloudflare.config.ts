@@ -7,7 +7,7 @@ export default defineConfig({
     compatibilityFlags: ["nodejs_compat"],
     env: {
       // D1 数据库：留言板
-      DB: bindings.d1({ name: "dric-fun-db" }),
+      DB: bindings.d1({ name: "dric-fun-db", id: "0cef404c-c9d5-4b83-8f8c-60f689c81563" }),
       // R2 存储桶：文件上传
       FILES: bindings.r2({ name: "dric-fun-files" }),
     },

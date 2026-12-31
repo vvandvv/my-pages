@@ -1,5 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
+import { isAuthed } from "../lib/auth";
 
 type Message = {
   id: number;
@@ -24,7 +25,13 @@ try {
   dbReady = false;
 }
 
-const { objects: files } = await env.FILES.list({ limit: 24 });
+const authed = await isAuthed(Astro.cookies);
+
+// 文件柜受口令保护：未登录取不到列表
+let files: { key: string; size: number }[] = [];
+if (authed) {
+  ({ objects: files } = await env.FILES.list({ limit: 24 }));
+}
 
 const formatBytes = (n: number) => {
   if (n < 1024) return `${n} B`;
@@ -54,8 +61,8 @@ const formatBytes = (n: number) => {
           <span class="label">条留言（D1）</span>
         </div>
         <div class="stat">
-          <span class="num">{files.length}</span>
-          <span class="label">个文件（R2）</span>
+          <span class="num">{authed ? files.length : "🔒"}</span>
+          <span class="label">{authed ? "个文件（R2）" : "文件柜需口令"}</span>
         </div>
       </div>
     </header>
@@ -95,23 +102,40 @@ const formatBytes = (n: number) => {
 
       <section class="card">
         <h2>文件柜</h2>
-        <form id="upload-form">
-          <input type="file" name="file" required />
-          <button type="submit">上传到 R2</button>
-          <p class="hint" id="upload-hint">单文件上限 25MB</p>
-        </form>
+        {
+          authed ? (
+            <>
+              <form id="upload-form">
+                <input type="file" name="file" required />
+                <button type="submit">上传到 R2</button>
+                <p class="hint" id="upload-hint">单文件上限 25MB</p>
+              </form>
 
-        <ul class="files" id="files">
-          {
-            files.map((f) => (
-              <li>
-                <a href={`/files/${encodeURIComponent(f.key)}`}>{f.key}</a>
-                <span>{formatBytes(f.size)}</span>
-              </li>
-            ))
-          }
-          {files.length === 0 && <li class="empty">还没有文件。</li>}
-        </ul>
+              <ul class="files" id="files">
+                {files.map((f) => (
+                  <li>
+                    <a href={`/files/${encodeURIComponent(f.key)}`}>{f.key}</a>
+                    <span>{formatBytes(f.size)}</span>
+                  </li>
+                ))}
+                {files.length === 0 && <li class="empty">还没有文件。</li>}
+              </ul>
+
+              <form method="post" action="/api/logout" class="signout">
+                <button type="submit" class="ghost">
+                  退出管理
+                </button>
+              </form>
+            </>
+          ) : (
+            <form method="post" action="/api/login" class="lock">
+              <input type="hidden" name="next" value="/" />
+              <input type="password" name="password" placeholder="管理口令" required />
+              <button type="submit">解锁文件柜</button>
+              <p class="hint">文件柜列表、下载与上传都需要管理口令；首页和留言板保持公开。</p>
+            </form>
+          )
+        }
       </section>
     </main>
 
@@ -244,6 +268,20 @@ const formatBytes = (n: number) => {
       button:disabled {
         opacity: 0.5;
         cursor: default;
+      }
+      button.ghost {
+        background: transparent;
+        border: 1px solid var(--line);
+        color: var(--muted);
+        font-weight: 500;
+        padding: 7px 14px;
+      }
+      button.ghost:hover {
+        color: var(--text);
+        border-color: var(--accent);
+      }
+      .signout {
+        margin: 16px 0 0;
       }
       .hint {
         margin: 0;
