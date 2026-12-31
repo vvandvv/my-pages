@@ -1,0 +1,19 @@
+{
+  "name": "dric-fun",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "deploy": "cf deploy",
+    "deploy:dry": "cf deploy --dry-run"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^15.0.1",
+    "astro": "^7.5.5"
+  },
+  "devDependencies": {
+    "cf": "^1.4.0"
+  }
+}

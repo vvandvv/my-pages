@@ -1,0 +1,391 @@
+---
+import { env } from "cloudflare:workers";
+
+type Message = {
+  id: number;
+  name: string;
+  content: string;
+  created_at: string;
+};
+
+let messages: Message[] = [];
+let total = 0;
+let dbReady = true;
+
+try {
+  ({ results: messages } = await env.DB.prepare(
+    "SELECT id, name, content, created_at FROM messages ORDER BY id DESC LIMIT 50",
+  ).all<Message>());
+
+  total =
+    (await env.DB.prepare("SELECT COUNT(*) AS c FROM messages").first<{ c: number }>())?.c ?? 0;
+} catch {
+  // 首次部署还没跑 migrations 时，页面不崩，提示初始化
+  dbReady = false;
+}
+
+const { objects: files } = await env.FILES.list({ limit: 24 });
+
+const formatBytes = (n: number) => {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(2)} MB`;
+};
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>pages.dric.fun</title>
+    <meta name="description" content="Cloudflare Workers + D1 + R2 个人站点" />
+  </head>
+  <body>
+    <header class="hero">
+      <p class="eyebrow">Cloudflare Workers · D1 · R2</p>
+      <h1>pages<span>.dric.fun</span></h1>
+      <p class="lede">
+        一个跑在 Workers 上的个人站点：留言存在 D1，文件存在 R2，全部走边缘节点。
+      </p>
+      <div class="stats">
+        <div class="stat">
+          <span class="num">{total}</span>
+          <span class="label">条留言（D1）</span>
+        </div>
+        <div class="stat">
+          <span class="num">{files.length}</span>
+          <span class="label">个文件（R2）</span>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="card">
+        <h2>留言板</h2>
+        {
+          !dbReady && (
+            <p class="warn">
+              数据库还没初始化。先跑一次 D1 migrations（见项目说明），然后刷新页面。
+            </p>
+          )
+        }
+        <form id="msg-form">
+          <input name="name" maxlength="24" placeholder="你的名字" required />
+          <textarea name="content" maxlength="500" rows="3" placeholder="说点什么…" required></textarea>
+          <button type="submit">发布</button>
+          <p class="hint" id="msg-hint"></p>
+        </form>
+
+        <ul class="messages" id="messages">
+          {
+            messages.map((m) => (
+              <li>
+                <div class="meta">
+                  <strong>{m.name}</strong>
+                  <time>{m.created_at} UTC</time>
+                </div>
+                <p>{m.content}</p>
+              </li>
+            ))
+          }
+          {messages.length === 0 && <li class="empty">还没有留言，发第一条吧。</li>}
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>文件柜</h2>
+        <form id="upload-form">
+          <input type="file" name="file" required />
+          <button type="submit">上传到 R2</button>
+          <p class="hint" id="upload-hint">单文件上限 25MB</p>
+        </form>
+
+        <ul class="files" id="files">
+          {
+            files.map((f) => (
+              <li>
+                <a href={`/files/${encodeURIComponent(f.key)}`}>{f.key}</a>
+                <span>{formatBytes(f.size)}</span>
+              </li>
+            ))
+          }
+          {files.length === 0 && <li class="empty">还没有文件。</li>}
+        </ul>
+      </section>
+    </main>
+
+    <footer>
+      <span>Astro on Cloudflare Workers</span>
+    </footer>
+
+    <style>
+      :root {
+        --bg: #0b0d10;
+        --panel: #14171c;
+        --line: #262b33;
+        --text: #e7ebf0;
+        --muted: #8b95a5;
+        --accent: #f6821f;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "PingFang SC",
+          "Microsoft YaHei", sans-serif;
+        padding: 0 20px 60px;
+      }
+      .hero,
+      main,
+      footer {
+        max-width: 860px;
+        margin: 0 auto;
+      }
+      .hero {
+        padding: 72px 0 40px;
+      }
+      .eyebrow {
+        margin: 0 0 12px;
+        font-size: 12px;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+      h1 {
+        margin: 0;
+        font-size: clamp(32px, 6vw, 52px);
+        letter-spacing: -0.02em;
+      }
+      h1 span {
+        color: var(--muted);
+        font-weight: 400;
+      }
+      .lede {
+        margin: 14px 0 0;
+        color: var(--muted);
+        max-width: 46ch;
+      }
+      .stats {
+        display: flex;
+        gap: 12px;
+        margin-top: 28px;
+      }
+      .stat {
+        flex: 1;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 14px 16px;
+        background: var(--panel);
+      }
+      .stat .num {
+        display: block;
+        font-size: 26px;
+        font-weight: 600;
+      }
+      .stat .label {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      main {
+        display: grid;
+        gap: 20px;
+      }
+      .card {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--panel);
+        padding: 22px;
+      }
+      h2 {
+        margin: 0 0 16px;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      form {
+        display: grid;
+        gap: 10px;
+        margin-bottom: 20px;
+      }
+      input,
+      textarea {
+        width: 100%;
+        background: #0e1116;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px 12px;
+        color: var(--text);
+        font: inherit;
+        resize: vertical;
+      }
+      input:focus,
+      textarea:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+      input[type="file"] {
+        padding: 8px;
+        color: var(--muted);
+      }
+      button {
+        justify-self: start;
+        background: var(--accent);
+        color: #100b02;
+        border: 0;
+        border-radius: 8px;
+        padding: 9px 20px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .hint {
+        margin: 0;
+        font-size: 12px;
+        color: var(--muted);
+        min-height: 18px;
+      }
+      .messages,
+      .files {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 12px;
+      }
+      .messages li {
+        border-top: 1px solid var(--line);
+        padding-top: 12px;
+      }
+      .messages .meta {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .messages p {
+        margin: 6px 0 0;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .files li {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        font-size: 14px;
+        border-top: 1px solid var(--line);
+        padding-top: 10px;
+      }
+      .files a {
+        color: var(--text);
+        text-decoration: none;
+        word-break: break-all;
+      }
+      .files a:hover {
+        color: var(--accent);
+      }
+      .files span {
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .empty {
+        color: var(--muted);
+        font-size: 14px;
+        border-top: 1px solid var(--line);
+        padding-top: 12px;
+      }
+      .warn {
+        margin: 0 0 16px;
+        padding: 10px 12px;
+        border: 1px solid #5a3a12;
+        border-radius: 8px;
+        background: #1e1508;
+        color: #f0b46a;
+        font-size: 13px;
+      }
+      footer {
+        margin-top: 40px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+    </style>
+
+    <script>
+      const escapeHtml = (s: string) =>
+        s.replace(
+          /[&<>"']/g,
+          (c) =>
+            ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+              c
+            ] as string,
+        );
+
+      document.getElementById("msg-form")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const form = e.target as HTMLFormElement;
+        const hint = document.getElementById("msg-hint")!;
+        const btn = form.querySelector("button")!;
+        btn.disabled = true;
+        hint.textContent = "提交中…";
+
+        const data = Object.fromEntries(new FormData(form));
+        const res = await fetch("/api/messages", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(data),
+        });
+
+        if (res.ok) {
+          const { message } = await res.json();
+          const list = document.getElementById("messages")!;
+          list.querySelector(".empty")?.remove();
+          list.insertAdjacentHTML(
+            "afterbegin",
+            `<li><div class="meta"><strong>${escapeHtml(message.name)}</strong><time>${escapeHtml(message.created_at)} UTC</time></div><p>${escapeHtml(message.content)}</p></li>`,
+          );
+          form.reset();
+          hint.textContent = "已发布";
+        } else {
+          hint.textContent = (await res.text()) || "提交失败";
+        }
+        btn.disabled = false;
+      });
+
+      document.getElementById("upload-form")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const form = e.target as HTMLFormElement;
+        const hint = document.getElementById("upload-hint")!;
+        const btn = form.querySelector("button")!;
+        btn.disabled = true;
+        hint.textContent = "上传中…";
+
+        const res = await fetch("/api/upload", {
+          method: "POST",
+          body: new FormData(form),
+        });
+
+        if (res.ok) {
+          const { key, size } = await res.json();
+          const list = document.getElementById("files")!;
+          list.querySelector(".empty")?.remove();
+          list.insertAdjacentHTML(
+            "afterbegin",
+            `<li><a href="/files/${encodeURIComponent(key)}">${escapeHtml(key)}</a><span>${(size / 1024).toFixed(1)} KB</span></li>`,
+          );
+          form.reset();
+          hint.textContent = "上传成功";
+        } else {
+          hint.textContent = (await res.text()) || "上传失败";
+        }
+        btn.disabled = false;
+      });
+    </script>
+  </body>
+</html>
